@@ -45,10 +45,7 @@ public class AuthService {
 
     // 회원가입
     private LoginResult signUp(KakaoUserInfoResponse userInfo) {
-        if (userInfo.email() == null) {
-            throw new BusinessException(AuthErrorCode.AUTH_KAKAO_EMAIL_REQUIRED);
-        }
-        if (!userInfo.hasVerifiedEmail()) {
+        if (userInfo.email() != null && !userInfo.hasVerifiedEmail()) {
             throw new BusinessException(AuthErrorCode.AUTH_KAKAO_EMAIL_NOT_VALID);
         }
 

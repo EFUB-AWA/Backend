@@ -44,7 +44,7 @@ public class UserService {
 
     @Transactional
     public User createKakaoUser(Long kakaoId, String nickname, String email, String profileImageUrl) {
-        if (userRepository.existsByEmail(email)) {
+        if (email != null && userRepository.existsByEmail(email)) {
             throw new BusinessException(UserErrorCode.DUPLICATE_EMAIL);
         }
         return userRepository.save(User.create(nickname, email, profileImageUrl, kakaoId));

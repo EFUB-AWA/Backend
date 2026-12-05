@@ -128,7 +128,7 @@ public class AuthServiceTest {
                 .isEqualTo(AuthErrorCode.AUTH_KAKAO_EMAIL_NOT_VALID);
 
         // 부수 효과 없음: 가입 시도도, 토큰 저장도 일어나지 않아야 함
-        then(userService).should(never()).createKakaoUser(anyLong(), anyString(), anyString(), any());
+        then(userService).should(never()).createKakaoUser(anyLong(), any(), any(), any());
         verifyNoInteractions(refreshTokenRepository);
     }
 
@@ -144,7 +144,7 @@ public class AuthServiceTest {
                 .extracting("errorCode")
                 .isEqualTo(AuthErrorCode.AUTH_KAKAO_EMAIL_NOT_VALID);
 
-        then(userService).should(never()).createKakaoUser(anyLong(), anyString(), anyString(), any());
+        then(userService).should(never()).createKakaoUser(anyLong(), any(), any(), any());
         verifyNoInteractions(refreshTokenRepository);
     }
 

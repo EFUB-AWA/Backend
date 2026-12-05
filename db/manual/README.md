@@ -75,3 +75,7 @@ psql @conn -X -c '\d+ public.monthly_cash_flows'
 ```
 
 매물 분석별 감소율과 시나리오별 월 번호의 UNIQUE, 두 부모 외래 키의 ON DELETE CASCADE를 확인한 뒤 앱을 기동한다.
+
+## users (08)
+
+users 테이블에서 login_email 컬럼을 nullable하게 바꾸기 위해 기존 login_email 컬럼을 drop 시킨다.
