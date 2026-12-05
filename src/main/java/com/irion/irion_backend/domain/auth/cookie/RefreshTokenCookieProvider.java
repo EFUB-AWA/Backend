@@ -33,6 +33,7 @@ public class RefreshTokenCookieProvider {
         return ResponseCookie.from(COOKIE_NAME, value)
                 .httpOnly(true)
                 .secure(cookieProperties.secure())
+                .sameSite(cookieProperties.sameSite())
                 .path(COOKIE_PATH);
     }
 }
