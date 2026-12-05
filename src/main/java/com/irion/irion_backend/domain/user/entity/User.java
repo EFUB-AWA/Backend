@@ -24,7 +24,7 @@ public class User extends BaseEntity {
     @Column(name = "nickname", nullable = false, length = 20)
     private String nickname;
 
-    @Column(name = "login_email", nullable = false, unique = true)
+    @Column(name = "login_email", unique = true)
     private String email;
 
     @Column(name = "profile_image_url", length = 2048)
