@@ -126,15 +126,4 @@ public class MvpFinancialPolicy implements CalculationPolicy {
     private static Fraction runway(Financials f) {
         return f.fixedCost().signum() == 0 ? new Fraction(ZERO, ONE) : new Fraction(f.operatingCash(), f.fixedCost());
     }
-
-    //생존 가능 기간 계산
-    static BigDecimal survivalMonthsForDisplay(Financials financials) {
-        if (financials.operatingCash().signum() < 0) {
-            return ZERO;
-        }
-        if (financials.fixedCost().signum() == 0) {
-            return null;
-        }
-        return runway(financials).display();
-    }
 }

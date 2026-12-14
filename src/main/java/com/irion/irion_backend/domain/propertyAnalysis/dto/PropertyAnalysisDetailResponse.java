@@ -12,7 +12,7 @@ public record PropertyAnalysisDetailResponse(
         String industryName,
         Summary summary,
         CapitalBreakdown capitalBreakdown,
-        List<QuarterlyProfitPoint> quarterlyProfitForecast,
+        List<MonthlyProfitPoint> monthlyProfitForecast,
         CommercialTrend commercialTrend
 ) {
     public record Summary( //상단 카드 4개
@@ -32,10 +32,9 @@ public record PropertyAnalysisDetailResponse(
             Long expectedMonthlySales
     ) {}
 
-    public record QuarterlyProfitPoint(
-            String quarterCode,
-            String quarterLabel,
-            Long monthlyOperatingProfitWon
+    public record MonthlyProfitPoint(   //예상 월 수익
+            String month,
+            Long operatingProfitWon
     ) {}
 
     //저장된 상권 통계에서 화면에 필요한 points만 읽고 추가 필드는 무시
