@@ -29,6 +29,21 @@ class StressTestCalculatorTest {
     }
 
     @Test
+    void storesFourQuarterlyForecastPointsWithNoMonthlyForecast() {
+        var result = evaluate(6, 1);
+        var displayByProperty = assertInstanceOf(Map.class, result.assumptions().get("propertyDisplayData"));
+        var display = assertInstanceOf(Map.class, displayByProperty.get("1"));
+
+        assertFalse(display.containsKey("monthlyProfitForecast"));
+        assertEquals(List.of(
+                Map.of("quarterCode", "20271", "quarterLabel", "1분기", "monthlyOperatingProfitWon", 3L),
+                Map.of("quarterCode", "20272", "quarterLabel", "2분기", "monthlyOperatingProfitWon", 3L),
+                Map.of("quarterCode", "20273", "quarterLabel", "3분기", "monthlyOperatingProfitWon", 3L),
+                Map.of("quarterCode", "20274", "quarterLabel", "4분기", "monthlyOperatingProfitWon", 3L)
+        ), display.get("quarterlyProfitForecast"));
+    }
+
+    @Test
     void preservesBaselineAndCarriesRoundedCashThroughAllTwelveMonths() {
         var result = evaluate(6, 0);
         var base = result.properties().get(0);
