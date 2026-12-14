@@ -12,10 +12,13 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
-import java.util.Comparator;
+import java.math.RoundingMode;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 import static com.irion.irion_backend.domain.propertyAnalysis.exception.PropertyAnalysisErrorCode.ANALYSIS_NOT_COMPLETED;
 import static com.irion.irion_backend.domain.propertyAnalysis.exception.PropertyAnalysisErrorCode.PROPERTY_ANALYSIS_NOT_FOUND;
@@ -78,9 +81,35 @@ public class PropertyAnalysisQueryService {
                 industryName,
                 summary,
                 capitalBreakdown,
-                displayData.monthlyProfitForecast(),
+                displayData.quarterlyProfitForecast(),
                 displayData.commercialTrend()
         );
+    }
+
+    private static List<PropertyAnalysisDetailResponse.QuarterlyProfitPoint> quartersFromLegacyMonths(
+            List<MonthlyProfitPoint> monthlyPoints
+    ) {
+        var profitsByQuarter = new TreeMap<String, List<Long>>();
+        for (var point : monthlyPoints) {
+            if (point == null || point.operatingProfitWon() == null || point.month() == null
+                    || !point.month().matches("[0-9]{4}-(0[1-9]|1[0-2])")) {
+                continue;
+            }
+            var month = YearMonth.parse(point.month());
+            int quarter = (month.getMonthValue() - 1) / 3 + 1;
+            String quarterCode = point.month().substring(0, 4) + quarter;
+            profitsByQuarter.computeIfAbsent(quarterCode, key -> new ArrayList<>()).add(point.operatingProfitWon());
+        }
+
+        return profitsByQuarter.entrySet().stream().map(entry -> {
+            String quarterCode = entry.getKey();
+            var profits = entry.getValue();
+            var total = profits.stream().map(BigDecimal::valueOf).reduce(BigDecimal.ZERO, BigDecimal::add);
+            long monthlyAverage = total.divide(BigDecimal.valueOf(profits.size()), 0, RoundingMode.HALF_UP)
+                    .longValueExact();
+            return new PropertyAnalysisDetailResponse.QuarterlyProfitPoint(
+                    quarterCode, quarterCode.charAt(4) + "분기", monthlyAverage);
+        }).toList();
     }
 
     private static String mapSafetyGrade(String storedGrade) {
@@ -102,7 +131,7 @@ public class PropertyAnalysisQueryService {
                 && byProperty.get(candidatePropertyId.toString()) instanceof Map<?, ?> stored) {
             return objectMapper.convertValue(stored, DisplayData.class);
         }
-        return new DisplayData(null, List.of(), null);
+        return new DisplayData(null, List.of(), null, null);
     }
 
     private static Long snapshotLong(Map<String, Object> snapshot, String key) {
@@ -115,15 +144,19 @@ public class PropertyAnalysisQueryService {
 
     public record DisplayData(
             BigDecimal survivalMonths,
-            List<PropertyAnalysisDetailResponse.MonthlyProfitPoint> monthlyProfitForecast,
+            List<PropertyAnalysisDetailResponse.QuarterlyProfitPoint> quarterlyProfitForecast,
+            List<MonthlyProfitPoint> monthlyProfitForecast,
             PropertyAnalysisDetailResponse.CommercialTrend commercialTrend
     ) {
         public DisplayData {
-            monthlyProfitForecast = monthlyProfitForecast == null
-                    ? List.of()
-                    : monthlyProfitForecast.stream()
-                      .sorted(Comparator.comparing(PropertyAnalysisDetailResponse.MonthlyProfitPoint::month))
-                      .toList();
+            // 분기별 예측값이 없는 기존 분석은 저장된 월별 예측값을 분기별 월평균으로 변환한다.
+            if (quarterlyProfitForecast == null) {
+                quarterlyProfitForecast = monthlyProfitForecast == null
+                        ? List.of()
+                        : quartersFromLegacyMonths(monthlyProfitForecast);
+            }
         }
     }
+
+    public record MonthlyProfitPoint(String month, Long operatingProfitWon) {}
 }
