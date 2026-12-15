@@ -3,6 +3,7 @@ package com.irion.irion_backend.domain.analysis.service;
 import com.irion.irion_backend.domain.analysis.dto.CalculatedPropertyResult;
 import com.irion.irion_backend.domain.analysis.entity.AnalysisStatus;
 import com.irion.irion_backend.domain.analysis.calculation.FinancialCalculator;
+import com.irion.irion_backend.domain.analysis.calculation.MvpFinancialPolicy;
 import com.irion.irion_backend.domain.analysis.calculation.StressTestCalculator;
 import com.irion.irion_backend.domain.analysis.dto.StressTestResult;
 import com.irion.irion_backend.domain.analysis.entity.MonthlyCashFlow;
@@ -104,7 +105,9 @@ public class AnalysisResultService {
     }
 
     static void requireCompleteStressTests(String version, List<Long> ids, Map<Long, List<StressTestResult>> scenarios) {
-        if (scenarios.isEmpty() && !version.endsWith("+" + StressTestCalculator.VERSION)) return;
+        boolean stressRequired = version.equals(MvpFinancialPolicy.VERSION) || version.endsWith("+STRESS_V1")
+                || version.endsWith("+" + StressTestCalculator.VERSION);
+        if (scenarios.isEmpty() && !stressRequired) return;
         if (!scenarios.keySet().equals(new HashSet<>(ids))) {
             throw new IllegalArgumentException("Stress tests must cover all requested properties");
         }

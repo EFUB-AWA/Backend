@@ -28,7 +28,7 @@ class MvpFinancialPolicyTest {
     private Scored assess(long id, long sales, long cash, long fixed, long occupancy) {
         var f = new Financials(id, BigDecimal.valueOf(sales), BigDecimal.valueOf(fixed), ZERO, ZERO,
                 BigDecimal.valueOf(sales - fixed), BigDecimal.valueOf(fixed),
-                sales >= fixed ? "ACHIEVED" : "NOT_ACHIEVED", ZERO, BigDecimal.valueOf(cash), BigDecimal.valueOf(occupancy));
+                sales >= fixed ? "ACHIEVED" : "NOT_ACHIEVED", ZERO, BigDecimal.valueOf(cash), BigDecimal.valueOf(occupancy), ZERO);
         return policy.assess(f);
     }
 
@@ -85,10 +85,10 @@ class MvpFinancialPolicyTest {
     @Test
     void ignoresRoundedBreakEvenWhenScoringAndHandlesUnreachable() {
         var fractionalThreshold = new Financials(1, BigDecimal.TEN, BigDecimal.valueOf(6), BigDecimal.valueOf(2),
-                BigDecimal.valueOf(20), BigDecimal.valueOf(2), BigDecimal.valueOf(8), "ACHIEVED", ZERO, ZERO, ZERO);
+                BigDecimal.valueOf(20), BigDecimal.valueOf(2), BigDecimal.valueOf(8), "ACHIEVED", ZERO, ZERO, ZERO, ZERO);
         assertEquals(new BigDecimal("33.33"), policy.assess(fractionalThreshold).details().get("breakEvenMarginScore"));
         var unreachable = new Financials(1, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.TEN, BigDecimal.valueOf(100),
-                BigDecimal.ONE.negate(), null, "UNREACHABLE", ZERO, ZERO, ZERO);
+                BigDecimal.ONE.negate(), null, "UNREACHABLE", ZERO, ZERO, ZERO, ZERO);
         assertEquals(new BigDecimal("0.00"), policy.assess(unreachable).details().get("breakEvenMarginScore"));
     }
 
@@ -114,11 +114,11 @@ class MvpFinancialPolicyTest {
         var rows = result.properties();
         assertEquals(List.of(2L, 1L), rows.stream().map(r -> r.candidatePropertyId()).toList());
         assertEquals(2, rows.get(0).recommendationRank());
-        assertEquals(-900L, rows.get(0).initialOperatingCash());
-        assertEquals("C", rows.get(0).safetyGrade());
+        assertEquals(9_100L, rows.get(0).initialOperatingCash());
+        assertEquals("A", rows.get(0).safetyGrade());
         assertEquals(37_317_411L, rows.get(1).expectedMonthlySales());
         assertEquals(LocalDateTime.of(2026, 6, 30, 1, 0), result.dataCutoffAt());
-        assertEquals("MVP_FINANCIAL_V1", result.calculationVersion());
+        assertEquals("MVP_FINANCIAL_V2+STRESS_V2", result.calculationVersion());
         assertEquals(2, ((Map<?, ?>) result.assumptions().get("stabilityByProperty")).size());
     }
 

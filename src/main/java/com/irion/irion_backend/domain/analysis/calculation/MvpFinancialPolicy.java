@@ -22,7 +22,7 @@ import static java.math.RoundingMode.HALF_UP;
 @Component
 @Profile("analysis-api")
 public class MvpFinancialPolicy implements CalculationPolicy {
-    static final String VERSION = "MVP_FINANCIAL_V1";
+    public static final String VERSION = "MVP_FINANCIAL_V2";
     private static final AreaAverageMonthlySales MONTHLY_SALES = new AreaAverageMonthlySales(16, HALF_UP);
     private static final BigDecimal SIX_MONTHS = BigDecimal.valueOf(6);
     private static final BigDecimal FULL_MARGIN = new BigDecimal("0.30");
@@ -41,7 +41,7 @@ public class MvpFinancialPolicy implements CalculationPolicy {
         var cutoff = Instant.parse((String) statistics.get("capturedAt"));
         var assumptions = new HashMap<>(MONTHLY_SALES.assumptions());
         assumptions.put("salesBasis", "분기 월평균 상권 매출을 점포 수로 나눈 추정치이며 개별 점포의 미래 매출을 보장하지 않습니다.");
-        assumptions.put("runwayBasis", "매출이 0원일 때 잔여 자기자금으로 월 고정비를 충당할 수 있는 기간");
+        assumptions.put("runwayBasis", "매출이 0원일 때 잔여 운영자금으로 월 고정비와 정기 원리금 상환액을 충당할 수 있는 기간");
         assumptions.put("scoreRounding", "HALF_UP to 2 decimal places for display; grade thresholds use unrounded scores");
         return new Evaluation(sales, Set.of(OpeningCost.DEPOSIT, OpeningCost.KEY_MONEY), this::assess,
                 RANKING, assumptions, VERSION, LocalDateTime.ofInstant(cutoff, ZoneOffset.UTC), null, HALF_UP);
@@ -69,19 +69,20 @@ public class MvpFinancialPolicy implements CalculationPolicy {
 
     Scored assess(Financials f) {
         var cash = f.operatingCash();
-        var fixed = f.fixedCost();
+        var fixed = f.monthlyCashObligations();
+        var afterRepayment = f.profit().subtract(f.monthlyDebtService());
         var funding = fixed.signum() == 0 ? new Fraction(cash.signum() >= 0 ? FORTY : ZERO, ONE)
                 : points(cash, fixed.multiply(SIX_MONTHS), FORTY);
 
-        // profit / contribution before fixed costs equals (sales - exact break-even) / sales.
+        // Measure the share of contribution left after operating costs and the scheduled payment.
         var contribution = f.sales().subtract(f.variableCost());
         Fraction margin;
-        if (f.sales().signum() == 0 || "UNREACHABLE".equals(f.breakEvenStatus())) {
+        if (f.sales().signum() == 0 || (contribution.signum() == 0 && fixed.signum() > 0)) {
             margin = new Fraction(ZERO, ONE);
         } else if (fixed.signum() == 0) {
             margin = new Fraction(ONE, ONE);
         } else {
-            margin = new Fraction(f.profit(), contribution);
+            margin = new Fraction(afterRepayment, contribution);
         }
         var safety = points(margin.numerator, margin.denominator.multiply(FULL_MARGIN), FORTY);
         var rent = f.sales().signum() == 0 ? new Fraction(ZERO, ONE)
@@ -90,8 +91,12 @@ public class MvpFinancialPolicy implements CalculationPolicy {
         var total = funding.plus(safety).plus(rent);
 
         var restrictions = new ArrayList<String>();
-        if (cash.signum() < 0) restrictions.add("초기 필요자금이 가용 자기자금을 초과함");
-        if (f.profit().signum() <= 0) restrictions.add("예상 월 영업이익이 0원 이하임");
+        if (cash.signum() < 0) {
+            restrictions.add(f.monthlyDebtService().signum() == 0 ? "초기 필요자금이 가용 자기자금을 초과함" : "초기 필요자금이 가용 창업자금을 초과함");
+        }
+        if (afterRepayment.signum() <= 0) {
+            restrictions.add(f.monthlyDebtService().signum() == 0 ? "예상 월 영업이익이 0원 이하임" : "원리금 상환 후 월 현금흐름이 0원 이하임");
+        }
         GradeBand grade = C;
         if (!restrictions.isEmpty()) {
             grade = new GradeBand(ZERO, "C", String.join(", ", restrictions));
@@ -114,8 +119,8 @@ public class MvpFinancialPolicy implements CalculationPolicy {
 
     private static int compareRunway(Financials left, Financials right) {
         // With no fixed cost, funded properties have unlimited runway; an unfunded opening has none.
-        boolean leftUnlimited = left.fixedCost().signum() == 0 && left.operatingCash().signum() >= 0;
-        boolean rightUnlimited = right.fixedCost().signum() == 0 && right.operatingCash().signum() >= 0;
+        boolean leftUnlimited = left.monthlyCashObligations().signum() == 0 && left.operatingCash().signum() >= 0;
+        boolean rightUnlimited = right.monthlyCashObligations().signum() == 0 && right.operatingCash().signum() >= 0;
         if (leftUnlimited || rightUnlimited) return Boolean.compare(leftUnlimited, rightUnlimited);
         var leftMonths = runway(left);
         var rightMonths = runway(right);
@@ -124,6 +129,7 @@ public class MvpFinancialPolicy implements CalculationPolicy {
     }
 
     private static Fraction runway(Financials f) {
-        return f.fixedCost().signum() == 0 ? new Fraction(ZERO, ONE) : new Fraction(f.operatingCash(), f.fixedCost());
+        var obligations = f.monthlyCashObligations();
+        return obligations.signum() == 0 ? new Fraction(ZERO, ONE) : new Fraction(f.operatingCash(), obligations);
     }
 }

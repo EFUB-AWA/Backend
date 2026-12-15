@@ -42,7 +42,11 @@ public class PolicyFinancialCalculator implements FinancialCalculator {
 
         BigDecimal overhead = amount(condition.get("monthlyLaborCost"), "monthlyLaborCost")
                 .add(amount(condition.get("monthlyOtherOperatingCost"), "monthlyOtherOperatingCost"));
-        BigDecimal capital = amount(condition.get("availableCapital"), "availableCapital");
+        boolean mvp = MvpFinancialPolicy.VERSION.equals(rules.version());
+        long loan = mvp ? amount(condition.get("loanAmount"), "loanAmount").longValueExact() : 0;
+        var schedule = LoanRepaymentCalculator.schedule(loan);
+        BigDecimal installment = BigDecimal.valueOf(schedule.get(0).total());
+        BigDecimal capital = amount(condition.get("availableCapital"), "availableCapital").add(BigDecimal.valueOf(loan));
         BigDecimal rate = amount(condition.get("costOfSalesRate"), "costOfSalesRate");
         if (rate.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new IllegalArgumentException("Cost rate exceeds 100 percent");
@@ -50,7 +54,7 @@ public class PolicyFinancialCalculator implements FinancialCalculator {
 
         var ranked = properties.stream().map(property -> {
             var financials = calculateProperty(property, rules.monthlySales().get(property.candidatePropertyId()),
-                    overhead, capital, rate, rules.openingCosts());
+                    overhead, capital, rate, installment, rules.openingCosts());
             return rules.assessment().apply(financials);
         }).sorted(rules.ranking()).toList();
 
@@ -75,32 +79,34 @@ public class PolicyFinancialCalculator implements FinancialCalculator {
                 "approvedMonthlySalesWonByProperty", approvedSales,
                 "monthlyVariableCostWonByProperty", variableCosts,
                 "openingCosts", rules.openingCosts().stream().map(Enum::name).sorted().toList(),
-                "capitalBasis", "availableCapital", "wonRounding", rules.wonRounding().name());
+                "capitalBasis", mvp ? "availableCapital + loanAmount" : "availableCapital", "wonRounding", rules.wonRounding().name());
         if (assumptions.putIfAbsent("financialCalculation", audit) != null) {
             throw new IllegalArgumentException("financialCalculation is reserved for the arithmetic audit");
         }
         var ordered = ids.stream().map(rows::get).toList();
-        Object loan = condition.get("loanAmount");
-        if (!MvpFinancialPolicy.VERSION.equals(rules.version()) || loan == null
-                || new BigDecimal(loan.toString()).signum() != 0) {
+        if (!mvp) {
             return new Result(ordered, Map.copyOf(assumptions), rules.version(), rules.dataCutoffAt(), rules.horizonMonths());
         }
         var scenarios = new HashMap<Long, List<StressTestResult>>();
         for (var property : properties) {
             long id = property.candidatePropertyId();
-            scenarios.put(id, StressTestCalculator.calculate(rows.get(id), sales -> rules.assessment().apply(
-                    calculateProperty(property, sales, overhead, capital, rate, rules.openingCosts()))));
+            scenarios.put(id, StressTestCalculator.calculate(rows.get(id), schedule, sales -> rules.assessment().apply(
+                    calculateProperty(property, sales, overhead, capital, rate, installment, rules.openingCosts()))));
         }
+        assumptions.put("loanRepayment", Map.of("annualRatePercent", LoanRepaymentCalculator.ANNUAL_PERCENT,
+                "termMonths", LoanRepaymentCalculator.TERM_MONTHS, "method", "EQUAL_INSTALLMENT",
+                "disbursement", "FULL_AT_OPENING", "firstPaymentMonth", 1,
+                "regularPaymentWon", installment, "wonRounding", "HALF_UP", "finalPayment", "REMAINING_PRINCIPAL_PLUS_INTEREST"));
         assumptions.put("stressTest", Map.of("version", StressTestCalculator.VERSION,
                 "assessmentPolicy", rules.version(), "horizonMonths", StressTestCalculator.MONTHS,
                 "salesDecreasePercent", StressTestCalculator.DECREASES, "duration", "FULL_HORIZON",
-                "loanBasis", "DEBT_FREE", "depletionThresholdWon", 0, "wonRounding", "HALF_UP"));
+                "loanBasis", "loanRepayment", "depletionThresholdWon", 0, "wonRounding", "HALF_UP"));
         return new Result(ordered, Map.copyOf(assumptions), rules.version() + "+" + StressTestCalculator.VERSION,
                 rules.dataCutoffAt(), StressTestCalculator.MONTHS, Map.copyOf(scenarios));
     }
 
     private static Financials calculateProperty(PropertySnapshotV1 property, BigDecimal sales, BigDecimal overhead,
-                                               BigDecimal capital, BigDecimal rate, Set<OpeningCost> openingCosts) {
+                                               BigDecimal capital, BigDecimal rate, BigDecimal installment, Set<OpeningCost> openingCosts) {
         if (sales.signum() < 0) throw new IllegalArgumentException("Negative monthly sales");
         var occupancy = amount(property.monthlyRent(), "monthlyRent")
                 .add(amount(property.monthlyManagementFee(), "monthlyManagementFee"));
@@ -128,7 +134,7 @@ public class PolicyFinancialCalculator implements FinancialCalculator {
             });
         }
         return new Financials(property.candidatePropertyId(), sales, fixed, variable, rate, profit,
-                threshold, status, required, capital.subtract(required), occupancy);
+                threshold, status, required, capital.subtract(required), occupancy, installment);
     }
 
     private static CalculatedPropertyResult toResult(Scored scored, int rank, RoundingMode rounding) {

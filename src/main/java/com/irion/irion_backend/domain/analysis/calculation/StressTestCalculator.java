@@ -13,11 +13,12 @@ import java.util.function.Function;
 public final class StressTestCalculator {
     public static final int MONTHS = 12;
     public static final List<Integer> DECREASES = List.of(0, 10, 20, 30);
-    public static final String VERSION = "STRESS_V1";
+    public static final String VERSION = "STRESS_V2";
 
     private StressTestCalculator() {}
 
     static List<StressTestResult> calculate(CalculatedPropertyResult base,
+                                            List<LoanRepaymentCalculator.Payment> payments,
                                             Function<BigDecimal, CalculationPolicy.Scored> assessSales) {
         return DECREASES.stream().map(decrease -> {
             var sales = BigDecimal.valueOf(base.expectedMonthlySales())
@@ -28,15 +29,16 @@ public final class StressTestCalculator {
             long variableWon = decrease == 0
                     ? Math.subtractExact(Math.subtractExact(salesWon, base.monthlyFixedCost()), base.monthlyOperatingProfit())
                     : won(variable);
-            // Only explicitly debt-free snapshots enter this calculation.
-            long net = Math.subtractExact(Math.subtractExact(salesWon, variableWon), base.monthlyFixedCost());
+            long profit = Math.subtractExact(Math.subtractExact(salesWon, variableWon), base.monthlyFixedCost());
             long cash = base.initialOperatingCash();
             Integer depletion = cash <= 0 ? 0 : null;
             var months = new ArrayList<Month>(MONTHS);
             for (int month = 1; month <= MONTHS; month++) {
+                var payment = payments.get(month - 1);
+                long net = Math.subtractExact(profit, payment.total());
                 long closing = Math.addExact(cash, net);
                 months.add(new Month(month, cash, salesWon, variableWon, base.monthlyFixedCost(),
-                        0, 0, net, closing));
+                        payment.interest(), payment.principal(), net, closing));
                 if (depletion == null && closing <= 0) depletion = month;
                 cash = closing;
             }

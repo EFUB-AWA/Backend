@@ -91,7 +91,11 @@ public interface CalculationPolicy {
 
     record Financials(long id, BigDecimal sales, BigDecimal fixedCost, BigDecimal variableCost,
                       BigDecimal ratePercent, BigDecimal profit, BigDecimal breakEvenSales, String breakEvenStatus,
-                      BigDecimal requiredCash, BigDecimal operatingCash, BigDecimal occupancyCost) {}
+                      BigDecimal requiredCash, BigDecimal operatingCash, BigDecimal occupancyCost, BigDecimal monthlyDebtService) {
+        BigDecimal monthlyCashObligations() {
+            return fixedCost.add(monthlyDebtService);
+        }
+    }
 
     record Scored(Financials financials, BigDecimal score, GradeBand band, Map<String, Object> details) {}
 }
