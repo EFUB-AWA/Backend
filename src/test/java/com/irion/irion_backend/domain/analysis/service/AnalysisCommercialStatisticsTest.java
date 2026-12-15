@@ -50,13 +50,17 @@ class AnalysisCommercialStatisticsTest {
 
     @Test
     void preservesRawFieldsAndDatasetNames() {
+        cachedHistory(AREA);
         sales(BigDecimal.valueOf(111952232));
         stores(Q, 3L);
         var byArea = (Map<?, ?>) collect(Map.of("industryCode", INDUSTRY)).get("byCommercialAreaCode");
         assertEquals(Map.of("commercialAreaCode", AREA, "quarterCode", Q, "industryCode", INDUSTRY,
                 "reportedSalesAmountWon", "111952232", "similarIndustryStoreCount", 3L,
                 "salesSource", "VwsmTrdarSelngQq", "salesField", "THSMON_SELNG_AMT",
-                "storesSource", "VwsmTrdarStorQq", "storesField", "SIMILR_INDUTY_STOR_CO"), byArea.get(AREA));
+                "storesSource", "VwsmTrdarStorQq", "storesField", "SIMILR_INDUTY_STOR_CO",
+                "commercialTrendPoints", List.of(
+                        Map.of("quarterCode", "20261", "reportedSalesAmountWon", BigDecimal.TEN),
+                        Map.of("quarterCode", Q, "reportedSalesAmountWon", BigDecimal.valueOf(111952232)))), byArea.get(AREA));
         verifyNoInteractions(api);
     }
 
@@ -88,6 +92,8 @@ class AnalysisCommercialStatisticsTest {
         sales(BigDecimal.TEN);
         stores(Q, 3L);
         String otherArea = "3110622";
+        cachedHistory(AREA);
+        cachedHistory(otherArea);
         when(cache.findLatestSalesQuarter()).thenReturn(Optional.of(Q), Optional.of("20263"));
         when(cache.findPublishedSales(Q, otherArea, INDUSTRY)).thenReturn(new SalesLookup(true, Optional.of(
                 new EstimatedSalesStatistics(Q, otherArea, INDUSTRY, BigDecimal.ONE, null, null, null))));
@@ -108,6 +114,16 @@ class AnalysisCommercialStatisticsTest {
         verify(cache).findPublishedSales(Q, AREA, INDUSTRY);
         verify(cache).findStoreStatistics(Q, AREA, INDUSTRY);
         verifyNoInteractions(api);
+    }
+
+    private void cachedHistory(String area) {
+        for (String quarter : List.of("20253", "20254", "20261")) {
+            Optional<EstimatedSalesStatistics> sales = quarter.equals("20261")
+                    ? Optional.of(new EstimatedSalesStatistics(quarter, area, INDUSTRY, BigDecimal.TEN, null, null, null))
+                    : Optional.empty();
+            when(cache.findSales(quarter, area, INDUSTRY)).thenReturn(new SalesLookup(true, sales));
+            when(cache.findStoreStatistics(quarter, area, INDUSTRY)).thenReturn(new SnapshotLookup<>(true, Optional.empty()));
+        }
     }
 
     @Test

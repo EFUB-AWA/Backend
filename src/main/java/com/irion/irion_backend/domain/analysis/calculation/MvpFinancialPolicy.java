@@ -132,4 +132,15 @@ public class MvpFinancialPolicy implements CalculationPolicy {
         var obligations = f.monthlyCashObligations();
         return obligations.signum() == 0 ? new Fraction(ZERO, ONE) : new Fraction(f.operatingCash(), obligations);
     }
+
+    //생존 가능 기간 계산
+    static BigDecimal survivalMonthsForDisplay(Financials financials) {
+        if (financials.operatingCash().signum() < 0) {
+            return ZERO;
+        }
+        if (financials.monthlyCashObligations().signum() == 0) {
+            return null;
+        }
+        return runway(financials).display();
+    }
 }
