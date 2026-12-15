@@ -622,8 +622,8 @@ class AnalysisRunRepositoryIntegrationTest {
 
     private void verifyPolicyResult(long runId, long property) {
         var run = repository.findById(runId).orElseThrow();
-        assertEquals("MVP_FINANCIAL_V1", run.getCalculationVersion());
-        assertNull(run.getHorizonMonths());
+        assertEquals("MVP_FINANCIAL_V2+STRESS_V2", run.getCalculationVersion());
+        assertEquals(12, run.getHorizonMonths());
         var scores = (Map<?, ?>) run.getAssumptionsSnapshot().get("stabilityByProperty");
         var details = (Map<?, ?>) scores.get(Long.toString(property));
         assertEquals(1, ((List<?>) details.get("gradeRestrictions")).size());
@@ -686,8 +686,8 @@ class AnalysisRunRepositoryIntegrationTest {
                 assertEquals("111952232", observation.get("reportedSalesAmountWon"));
                 assertEquals(3L, ((Number) observation.get("similarIndustryStoreCount")).longValue());
                 assertEquals(ids, run.getCandidatePropertyIds());
-                assertEquals("MVP_FINANCIAL_V1", run.getCalculationVersion());
-                assertNull(run.getHorizonMonths());
+                assertEquals("MVP_FINANCIAL_V2+STRESS_V2", run.getCalculationVersion());
+                assertEquals(12, run.getHorizonMonths());
                 var scores = (Map<?, ?>) run.getAssumptionsSnapshot().get("stabilityByProperty");
                 assertEquals(Set.of("" + property, "" + funded, "" + partlyFunded), scores.keySet());
                 var rows = jdbc.queryForList("""
@@ -698,9 +698,9 @@ class AnalysisRunRepositoryIntegrationTest {
                         """, runId);
                 assertEquals(3, rows.size());
                 for (var row : rows) assertEquals(37_317_411L, row.get("expected_monthly_sales"));
-                assertRankedRow(rows.get(0), funded, 1, "A", "91.11", 29_853_914L, 19L, 0L, 70L);
-                assertRankedRow(rows.get(1), partlyFunded, 2, "B", "73.33", 29_853_914L, 19L, 40L, 30L);
-                assertRankedRow(rows.get(2), property, 3, "C", "60.00", 29_853_889L, 50L, 103L, -33L);
+                assertRankedRow(rows.get(0), funded, 1, "A", "100.00", 29_853_914L, 19L, 0L, 100L);
+                assertRankedRow(rows.get(1), partlyFunded, 2, "A", "85.00", 29_853_914L, 19L, 40L, 60L);
+                assertRankedRow(rows.get(2), property, 3, "C", "60.00", 29_853_889L, 50L, 103L, -3L);
             } finally {
                 cleanUp(runId, condition.getId(), condition.getUser().getId(), null);
             }

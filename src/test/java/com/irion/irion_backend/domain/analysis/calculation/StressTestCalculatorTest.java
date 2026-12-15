@@ -29,6 +29,16 @@ class StressTestCalculatorTest {
     }
 
     @Test
+    void displaysFiniteRunwayWhenLoanRepaymentIsTheOnlyMonthlyObligation() {
+        var result = evaluate(0, 10_000_000, 105, 50, 0, 0, 0);
+        var byProperty = assertInstanceOf(Map.class, result.assumptions().get("propertyDisplayData"));
+        var display = assertInstanceOf(Map.class, byProperty.get("1"));
+        assertEquals(new BigDecimal("53.64"), display.get("survivalMonths"));
+        var firstMonth = result.stressTests().get(1L).get(0).months().get(0);
+        assertEquals(186_430, firstMonth.loanInterest() + firstMonth.principalRepayment());
+    }
+
+    @Test
     void storesFourQuarterlyForecastPointsWithNoMonthlyForecast() {
         var result = evaluate(6, 1);
         var displayByProperty = assertInstanceOf(Map.class, result.assumptions().get("propertyDisplayData"));
@@ -116,11 +126,62 @@ class StressTestCalculatorTest {
     }
 
     @Test
-    void loanKeepsExistingAnalysisWithoutDebtFreeScenarios() {
-        var result = evaluate(6, 1);
-        assertTrue(result.stressTests().isEmpty());
-        assertFalse(result.assumptions().containsKey("stressTest"));
-        assertNull(result.horizonMonths());
-        assertEquals("MVP_FINANCIAL_V1", result.calculationVersion());
+    void loanProceedsAndInstallmentsReconcileAcrossEveryScenario() {
+        for (long loan : List.of(10_000_000L, 100_000_000L)) {
+            long installment = loan == 10_000_000L ? 186_430 : 1_864_302;
+            var result = evaluate(60_000_000, loan, 105, 50, 50, 0, 60_000_000 + loan - 200_000);
+            var base = result.properties().get(0);
+            assertEquals(200_000, base.initialOperatingCash());
+            assertEquals(3, base.monthlyOperatingProfit());
+            assertEquals("C", base.safetyGrade());
+            for (var scenario : result.stressTests().get(1L)) {
+                long opening = base.initialOperatingCash();
+                for (var month : scenario.months()) {
+                    assertEquals(opening, month.openingCash());
+                    assertEquals(installment, month.loanInterest() + month.principalRepayment());
+                    long profit = month.sales() - month.variableCost() - month.fixedCost();
+                    assertEquals(profit - installment, month.netCashFlow());
+                    opening += month.netCashFlow();
+                    assertEquals(opening, month.closingCash());
+                }
+                assertEquals(loan == 10_000_000L ? 2 : 1, scenario.depletionMonthIndex());
+            }
+        }
+    }
+
+    @Test
+    void servicingDebtReducesSafetyAtTheSameOpeningBalance() {
+        var cash = evaluate(11_000_000, 0, 1_000_000, 0, 0, 780_000, 0).properties().get(0);
+        var loan = evaluate(1_000_000, 10_000_000, 1_000_000, 0, 0, 780_000, 0).properties().get(0);
+        assertEquals(cash.initialOperatingCash(), loan.initialOperatingCash());
+        assertEquals(cash.monthlyOperatingProfit(), loan.monthlyOperatingProfit());
+        assertEquals("A", cash.safetyGrade());
+        assertEquals("C", loan.safetyGrade());
+        assertTrue(cash.safetyScore().compareTo(loan.safetyScore()) > 0);
+    }
+
+    @Test
+    void generatesStressTestsWhenLoanExists() {
+        for (long loanAmount : List.of(
+                10_000_000L,
+                100_000_000L
+        )) {
+            var result = evaluate(60_000_000L, loanAmount);
+            var scenarios = result.stressTests().get(1L);
+
+            assertNotNull(scenarios);
+            assertEquals(4, scenarios.size());
+
+            assertEquals(
+                    List.of(0, 10, 20, 30),
+                    scenarios.stream()
+                            .map(StressTestResult::salesDecreasePercent)
+                            .toList()
+            );
+
+            for (var scenario : scenarios) {
+                assertEquals(12, scenario.months().size());
+            }
+        }
     }
 }

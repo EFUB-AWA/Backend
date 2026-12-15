@@ -12,6 +12,7 @@ import com.irion.irion_backend.domain.analysis.service.AnalysisResultService;
 import com.irion.irion_backend.domain.analysis.service.AnalysisService;
 import com.irion.irion_backend.global.error.BusinessException;
 import com.irion.irion_backend.global.error.ErrorCode;
+import com.irion.irion_backend.domain.propertyAnalysis.service.StressTestQueryService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -70,32 +71,44 @@ class AnalysisDeletionIntegrationTest {
     @Autowired ComparisonConsultationService comparisons;
     @Autowired JdbcTemplate jdbc;
     @Autowired AnalysisRunRepository runs;
+    @Autowired StressTestQueryService stressQueries;
 
-    private FinancialCalculator.Result prepareStressRun() {
+    private FinancialCalculator.Result prepareStressRun(long loanAmount) {
         jdbc.update("delete from property_ai_consultations where id in (9001,9002,9003)");
         jdbc.update("delete from property_analyses where analysis_run_id=9001");
         jdbc.update("""
                 update analysis_runs set status='PROCESSING', property_snapshots=(
                     select jsonb_agg(item || '{"commercialAreaCode":"A"}'::jsonb order by ord)
                     from jsonb_array_elements(property_snapshots) with ordinality as items(item,ord)
-                ), condition_snapshot=condition_snapshot || '{
+                ), condition_snapshot=condition_snapshot || jsonb_build_object('loanAmount', cast(? as bigint)) || '{
                     "monthlyLaborCost":0,"monthlyOtherOperatingCost":0,"costOfSalesRate":20,
                     "seoulCommercialStatistics":{"schemaVersion":1,"capturedAt":"2026-06-30T00:00:00Z",
                     "byCommercialAreaCode":{"A":{"commercialAreaCode":"A","industryCode":"CS100001",
                     "quarterCode":"20262","reportedSalesAmountWon":"10000","similarIndustryStoreCount":1}}}
                 }'::jsonb where id=9001
-                """);
+                """, loanAmount);
         var run = runs.findById(9001L).orElseThrow();
         return new PolicyFinancialCalculator(java.util.Optional.of(new MvpFinancialPolicy()))
                 .calculate(run.getConditionSnapshot(), run.getPropertySnapshots());
     }
 
-    @Test
-    void persistsStressRowsOnceAndCascadesOnlyWithTheirSource() {
-        var result = prepareStressRun();
+    @ParameterizedTest
+    @CsvSource({"0,0", "10000000,186430", "100000000,1864302"})
+    void persistsStressRowsOnceAndCascadesOnlyWithTheirSource(long loanAmount, long installment) {
+        var result = prepareStressRun(loanAmount);
         results.complete(9001L, result);
         results.complete(9001L, result);
+        var analysisIds = jdbc.queryForList("select id from property_analyses where analysis_run_id=9001", Long.class);
+        assertEquals(3, analysisIds.size());
+        for (long id : analysisIds) {
+            assertEquals(4, stressQueries.getScenarios(9001L, id).scenarios().size());
+        }
         assertEquals(12, count("select count(*) from stress_tests"));
+        assertEquals(144, jdbc.queryForObject("""
+                select count(*) from monthly_cash_flows where loan_interest + principal_repayment = ?
+                and net_cash_flow = sales - variable_cost - fixed_cost - loan_interest - principal_repayment
+                and closing_cash = opening_cash + net_cash_flow
+                """, Integer.class, installment));
         assertEquals(144, count("select count(*) from monthly_cash_flows"));
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("""
                 insert into stress_tests(property_analysis_id,sales_decrease_percent,safety_score,safety_grade,
@@ -115,7 +128,8 @@ class AnalysisDeletionIntegrationTest {
                 """));
         assertEquals(1, count("""
                 select count(*) from analysis_runs where id=9001 and status='COMPLETED' and horizon_months=12
-                and calculation_version='MVP_FINANCIAL_V1+STRESS_V1' and assumptions_snapshot->'stressTest' is not null
+                and calculation_version='MVP_FINANCIAL_V2+STRESS_V2' and assumptions_snapshot->'stressTest' is not null
+                and assumptions_snapshot->'loanRepayment' @> '{"annualRatePercent":4.5,"termMonths":60,"method":"EQUAL_INSTALLMENT"}'::jsonb
                 """));
         analyses.delete(9001L, 9010L);
         assertEquals(144, count("select count(*) from monthly_cash_flows"));
@@ -127,7 +141,7 @@ class AnalysisDeletionIntegrationTest {
 
     @Test
     void incompleteStressVersionFailsBeforeAnyPropertyIsSaved() {
-        var result = prepareStressRun();
+        var result = prepareStressRun(10_000_000);
         var incomplete = new FinancialCalculator.Result(result.properties(), result.assumptions(),
                 result.calculationVersion(), result.dataCutoffAt(), result.horizonMonths(), Map.of());
         assertThrows(IllegalArgumentException.class, () -> results.complete(9001L, incomplete));
@@ -139,7 +153,7 @@ class AnalysisDeletionIntegrationTest {
 
     @Test
     void monthlyInsertFailureRollsBackAllResultsAndMarksRunFailed() {
-        var result = prepareStressRun();
+        var result = prepareStressRun(10_000_000);
         jdbc.execute("alter table monthly_cash_flows add constraint reject_test_month check (month_index < 12)");
         try {
             assertThrows(RuntimeException.class, () -> results.complete(9001L, result));
